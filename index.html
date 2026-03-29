@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<title>Geo Test</title>
+<style>
+body { margin:0; overflow:hidden; font-family:Arial; background:#000; color:#fff; }
+
+#container { position:fixed; top:0; left:0; width:100vw; height:100vh; overflow:hidden; }
+
+#bg {
+  position:absolute;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  filter:blur(20px) brightness(0.5);
+  transform:scale(1.1);
+}
+
+#map {
+  position:absolute;
+  top:50%;
+  left:50%;
+  transform:translate(-50%, -50%);
+  transform-origin:center center;
+  cursor:pointer;
+  user-select:none;
+}
+
+#question {
+  position:fixed;
+  top:20px;
+  left:50%;
+  transform:translateX(-50%);
+  background:rgba(0,0,0,0.7);
+  padding:12px 20px;
+  border-radius:10px;
+  z-index:10;
+}
+
+#answers {
+  position:fixed;
+  bottom:40px;
+  left:50%;
+  transform:translateX(-50%);
+  z-index:10;
+}
+
+button { margin:5px; padding:10px 15px; font-size:16px; }
+
+#result {
+  position:fixed;
+  right:20px;
+  bottom:20px;
+  text-align:right;
+  z-index:10;
+  background:#fff;
+  color:#000; 
+  padding:10px;
+  border-radius:10px;
+}
+
+#help {
+  position:fixed;
+  left:20px;
+  top:20px;
+  background:#e9e9e9;
+  color:#111;
+  padding:10px 14px;
+  border-radius:10px;
+  font-size:14px;
+  line-height:1.4;
+  z-index:10;
+}
+</style>
+</head>
+<body>
+
+<div id="help">
+Колёсико — ЗУМ<br>
+Пробел — Перемещение<br>
+Клик — выбрать регион
+</div>
+
+<div id="question"></div>
+
+<div id="container">
+  <img id="bg" src="">
+  <img id="map" src="">
+</div>
+
+<div id="answers"></div>
+<div id="result"></div>
+
+<script>
+// 🔥 Все сцены
+const scenes = [
+{
+  name:"Картограмма",
+  image:"https://s2.radikal.cloud/2026/03/21/RUS_SDG_in_Russia_2024_STRANITA_009b5dc6895a6a32426.png",
+  regions:[{ name:"Свердловская область", x1:570, y1:540, x2:710, y2:680 }],
+  questions:[
+    {type:"click", text:"Найдите Свердловскую область"},
+    {type:"choice", text:"Где выше показатель?", options:["Омская область","Ярославская область"], correct:0}
+  ]
+},
+{
+  name:"Плиточный картоид",
+  image:"https://radika1.link/2026/03/21/KARTOIDY-PLITOCNYE_MONTAZNAY-OBLAST-1f885bfbcea62835b.jpg",
+  regions:[{ name:"Томская область", x1:1580, y1:700, x2:1690, y2:830 }],
+  questions:[
+    {type:"click", text:"Найдите Томскую область"},
+    {type:"choice", text:"Где выше показатель?", options:["Самарская область","Алтайский край"], correct:1}
+  ]
+},
+{
+  name:"Несмежная картограмма",
+  image:"https://radika1.link/2026/03/21/NESMEZKA-070326058501979ac9a820.jpeg",
+  regions:[{ name:"Ненецкий АО", x1:980, y1:740, x2:1380, y2:1005 }],
+  questions:[
+    {type:"click", text:"Найдите Ненецкий АО"},
+    {type:"choice", text:"Где выше показатель?", options:["Пермский край","Республика Крым"], correct:1}
+  ]
+},
+{
+  name:"Картограмма Дорлинга",
+  image:"https://radika1.link/2026/03/21/DORLING_ILLYSTRATOR_MONTAZNAY-OBLAST-1b7c0c2bfe6738ede.jpg",
+  regions:[{ name: "ЯНАО", x1:1280, y1:800, x2:1352, y2:875 }],
+  questions:[
+    {type:"click", text:"Найдите ЯНАО"},
+    {type:"choice", text:"Где выше показатель?", options:["Саха (Якутия)","Брянская область"], correct:0}
+  ]
+},
+{
+  name:"Картограмма Демерса",
+  image:"https://s3.radikal.cloud/2026/03/21/demers2-0198c0ae9ed3669357.jpg",
+  regions:[{ name:"Ростовская область", x1:988, y1:836, x2:1104, y2:944 }],
+  questions:[
+    {type:"click", text:"Найдите Ростовскую область"},
+    {type:"choice", text:"Где выше показатель?", options:["Республика Хакасия","Карачаево-Черкесская Республика"], correct:1}
+  ]
+},
+{
+  name:"Мозаичная картограмма",
+  image:"https://radika1.link/2026/03/21/MOZAIKA3_MONTAZNAY-OBLAST-15aabb82ee0b4510b.jpg",
+  regions:[{ name:"Забайкальский край", x1:2153, y1:1127, x2:2258, y2:1472 }],
+  questions:[
+    {type:"click", text:"Найдите Забайкальский край"},
+    {type:"choice", text:"Где выше показатель?", options:["Псковская область","Кировская область"], correct:1}
+  ]
+}];
+
+let sceneIndex=0, questionIndex=0, startTime, results=[];
+let scale=0.45, posX=0, posY=0;
+let dragEnabled=false, isDragging=false, lastMouseX=0, lastMouseY=0;
+
+const mapEl = document.getElementById("map");
+
+function loadScene(){
+  const scene = scenes[sceneIndex];
+
+  // Пока грузится карта
+  document.getElementById("question").innerText = "Загрузка карты...";
+  document.getElementById("answers").innerHTML = "";
+
+  // Устанавливаем изображение
+  mapEl.src = scene.image;
+  document.getElementById("bg").src = scene.image;
+
+  scale=0.45; posX=0; posY=0;
+  updateTransform();
+
+  // Ждем полной загрузки
+  mapEl.onload = () => {
+    questionIndex=0;
+    startTime=Date.now();
+    showQuestion();
+  };
+}
+
+function showQuestion(){
+  const q = scenes[sceneIndex].questions[questionIndex];
+  document.getElementById("question").innerText = q.text;
+
+  const answers = document.getElementById("answers");
+  answers.innerHTML = "";
+
+  if(q.type === "choice"){
+    q.options.forEach((opt,i)=>{
+      const btn=document.createElement("button");
+      btn.innerText=opt;
+      btn.onclick = ()=> {
+        if(i===q.correct){
+          showMessage("Верно!");
+          setTimeout(nextQuestion,600);
+        } else {
+          showMessage("Подумай!");
+          setTimeout(()=>showQuestion(),2000);
+        }
+      };
+      answers.appendChild(btn);
+    });
+  }
+}
+
+function updateTransform(){
+  mapEl.style.transform =
+    `translate(-50%, -50%) translate(${posX}px, ${posY}px) scale(${scale})`;
+}
+
+// Зум колесиком
+mapEl.addEventListener("wheel", e=>{
+  e.preventDefault();
+  const delta = e.deltaY>0?-0.1:0.1;
+  scale = Math.min(Math.max(0.3, scale+delta),5);
+  updateTransform();
+});
+
+// Панорамирование пробел + мышь
+window.addEventListener("keydown", e=>{ if(e.code==="Space") dragEnabled=true; });
+window.addEventListener("keyup", ()=>{ dragEnabled=false; isDragging=false; });
+window.addEventListener("mousemove", e=>{
+  if(!dragEnabled) return;
+  if(!isDragging){ lastMouseX=e.clientX; lastMouseY=e.clientY; isDragging=true; return; }
+  posX += e.clientX - lastMouseX;
+  posY += e.clientY - lastMouseY;
+  lastMouseX=e.clientX; lastMouseY=e.clientY;
+  updateTransform();
+});
+window.addEventListener("mouseup", ()=>isDragging=false);
+
+function showMessage(text){
+  document.getElementById("question").innerText = text;
+}
+
+// Клик по карте
+mapEl.addEventListener("click", e=>{
+  if(dragEnabled) return;
+
+  const rect = mapEl.getBoundingClientRect();
+  const clickX = (e.clientX - rect.left)*(mapEl.naturalWidth/rect.width);
+  const clickY = (e.clientY - rect.top)*(mapEl.naturalHeight/rect.height);
+  console.log(`X=${clickX.toFixed(0)}, Y=${clickY.toFixed(0)}`);
+
+  const scene = scenes[sceneIndex];
+  const q = scene.questions[questionIndex];
+  if(q.type !== "click") return;
+
+  const region = scene.regions.find(r=>
+    clickX>=r.x1 && clickX<=r.x2 && clickY>=r.y1 && clickY<=r.y2
+  );
+
+  if(region){
+    showMessage("Верно!");
+    setTimeout(nextQuestion,600);
+  } else {
+    showMessage("Подумай!");
+    setTimeout(()=>showQuestion(),2000);
+  }
+});
+
+function nextQuestion(){
+  questionIndex++;
+  if(questionIndex >= scenes[sceneIndex].questions.length){
+    const time=(Date.now()-startTime)/1000;
+    results.push(time);
+    sceneIndex++;
+    updateResults();
+    if(sceneIndex >= scenes.length){
+      document.getElementById("question").innerText="Тест завершён. Сохраните результаты!!!";
+      document.getElementById("answers").innerHTML="";
+      return;
+    }
+    loadScene();
+  } else showQuestion();
+}
+
+function updateResults(){
+  document.getElementById("result").innerHTML =
+    results.map((t,i)=>`${scenes[i].name}: ${t.toFixed(1)} сек`).join("<br>");
+}
+
+loadScene();
+</script>
+
+</body>
+</html>
